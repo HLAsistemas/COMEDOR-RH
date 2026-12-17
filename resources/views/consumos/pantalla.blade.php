@@ -29,7 +29,22 @@
         body.error { background: #fde8e5; }
         body.error .icono { background: #c0392b; }
         body.error h1 { color: #9c3028; }
-        #pantalla-completa { position: fixed; right: 1rem; bottom: 1rem; border: 0; border-radius: 8px; padding: .6rem .9rem; background: #165b49; color: white; font: inherit; font-weight: 700; cursor: pointer; opacity: .85; }
+        .controles { position: fixed; right: 1rem; bottom: 1rem; display: flex; gap: .5rem; }
+        .controles[hidden] { display: none; }
+        .controles button, #monitores button, .config-acciones button { border: 0; border-radius: 8px; padding: .6rem .9rem; background: #165b49; color: white; font: inherit; font-weight: 700; cursor: pointer; }
+        .controles button { opacity: .85; }
+        button.secundario { background: #e5efea !important; color: #174b3e !important; }
+        #config-monitor { width: min(92vw, 520px); border: 0; border-radius: 14px; padding: 1.5rem; box-shadow: 0 18px 60px #0005; }
+        #config-monitor::backdrop { background: #10231db3; }
+        #config-monitor h2 { margin: 0 0 .5rem; }
+        #config-monitor p { font-size: 1rem; margin: 0 0 1rem; color: #436157; }
+        #monitores { display: grid; gap: .5rem; margin-bottom: 1rem; }
+        #monitores button { display: flex; justify-content: space-between; gap: 1rem; text-align: left; background: #f0f6f2; color: #18312c; border: 2px solid #dce8e2; }
+        #monitores button.guardado { border-color: #165b49; }
+        #monitores small { color: #60736b; font-weight: 400; }
+        .config-acciones { display: flex; justify-content: flex-end; }
+        #aviso-pantalla-completa { position: fixed; left: 0; right: 0; top: 0; padding: 1rem; background: #10231de6; color: white; font: inherit; font-size: clamp(1.1rem, 2.4vw, 1.8rem); font-weight: 700; border: 0; cursor: pointer; }
+        #aviso-pantalla-completa[hidden] { display: none; }
         #aviso-compatibilidad { color: #9c3028; }
     </style>
 </head>
@@ -55,7 +70,19 @@
             <div class="detalle" id="detalle"></div>
         </section>
     </main>
-    <button id="pantalla-completa" type="button">Pantalla completa</button>
+    <div class="controles" id="controles">
+        <button id="configurar-monitor" type="button">Elegir monitor</button>
+        <button id="pantalla-completa" type="button">Pantalla completa</button>
+    </div>
+    <button id="aviso-pantalla-completa" type="button" hidden>Haz clic aquí para mostrar en pantalla completa</button>
+    <dialog id="config-monitor" aria-labelledby="config-monitor-titulo">
+        <h2 id="config-monitor-titulo">¿En qué monitor se muestra?</h2>
+        <p id="config-monitor-ayuda">Elige el monitor que da al frente del mostrador. La pantalla se moverá ahí en pantalla completa y se recordará en este equipo.</p>
+        <div id="monitores"></div>
+        <div class="config-acciones">
+            <button type="button" class="secundario" id="cerrar-config-monitor">Cancelar</button>
+        </div>
+    </dialog>
     <script>
     (() => {
         const DURACION_MS = 4000;
@@ -119,12 +146,140 @@
             temporizador = setTimeout(mostrarEspera, DURACION_MS);
         };
 
-        botonPantallaCompleta.addEventListener('click', () => {
-            document.documentElement.requestFullscreen?.().catch(() => {});
-        });
+        // --- Monitor y pantalla completa ---------------------------------------------
+        const CLAVE_MONITOR = 'comedor-rh-pantalla-monitor';
+        const controles = document.getElementById('controles');
+        const avisoPantallaCompleta = document.getElementById('aviso-pantalla-completa');
+        const dialogoMonitor = document.getElementById('config-monitor');
+        const listaMonitores = document.getElementById('monitores');
+        const ayudaMonitor = document.getElementById('config-monitor-ayuda');
+        const soportaMonitores = 'getScreenDetails' in window;
+
+        const leerMonitorGuardado = () => {
+            try {
+                return JSON.parse(localStorage.getItem(CLAVE_MONITOR) || 'null');
+            } catch {
+                return null;
+            }
+        };
+
+        const guardarMonitor = (monitor) => {
+            const datos = {
+                label: monitor.label || '',
+                left: monitor.left,
+                top: monitor.top,
+                width: monitor.width,
+                height: monitor.height,
+            };
+            try {
+                localStorage.setItem(CLAVE_MONITOR, JSON.stringify(datos));
+            } catch {
+                // Sin almacenamiento disponible: se usa solo en esta sesión.
+            }
+        };
+
+        const buscarMonitor = (monitores, guardado) => {
+            if (!guardado) return null;
+            return monitores.find((m) => m.left === guardado.left && m.top === guardado.top
+                    && m.width === guardado.width && m.height === guardado.height)
+                || monitores.find((m) => guardado.label && m.label === guardado.label)
+                || null;
+        };
+
+        const permisoMonitores = async () => {
+            try {
+                const estado = await navigator.permissions.query({ name: 'window-management' });
+                return estado.state;
+            } catch {
+                return 'prompt';
+            }
+        };
+
+        const entrarPantallaCompleta = async (monitor) => {
+            if (document.fullscreenElement) return true;
+            try {
+                await document.documentElement.requestFullscreen(monitor ? { screen: monitor } : undefined);
+                return true;
+            } catch {
+                return false;
+            }
+        };
+
+        const monitorDestino = async () => {
+            if (!soportaMonitores || (await permisoMonitores()) !== 'granted') return null;
+            try {
+                const detalles = await window.getScreenDetails();
+                return buscarMonitor(detalles.screens, leerMonitorGuardado());
+            } catch {
+                return null;
+            }
+        };
+
+        const nombreMonitor = (monitor, indice) => {
+            const nombre = monitor.label || `Monitor ${indice + 1}`;
+            return monitor.isPrimary ? `${nombre} (principal)` : nombre;
+        };
+
+        const abrirConfiguracion = async () => {
+            listaMonitores.replaceChildren();
+            if (!soportaMonitores) {
+                ayudaMonitor.textContent = 'Este navegador no permite elegir el monitor. Usa Chrome o Edge actualizados, o arrastra esta ventana al monitor y pulsa "Pantalla completa".';
+                dialogoMonitor.showModal();
+                return;
+            }
+
+            let detalles;
+            try {
+                detalles = await window.getScreenDetails();
+            } catch {
+                ayudaMonitor.textContent = 'El navegador bloqueó el permiso para ver los monitores. Permite "Administración de ventanas" para este sitio (icono a la izquierda de la dirección) y vuelve a intentarlo.';
+                dialogoMonitor.showModal();
+                return;
+            }
+
+            const guardado = buscarMonitor(detalles.screens, leerMonitorGuardado());
+            detalles.screens.forEach((monitor, indice) => {
+                const boton = document.createElement('button');
+                const nombre = document.createElement('span');
+                const medida = document.createElement('small');
+                boton.type = 'button';
+                nombre.textContent = nombreMonitor(monitor, indice);
+                medida.textContent = `${monitor.width} × ${monitor.height}`;
+                boton.append(nombre, medida);
+                boton.classList.toggle('guardado', monitor === guardado);
+                boton.addEventListener('click', async () => {
+                    guardarMonitor(monitor);
+                    dialogoMonitor.close();
+                    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+                    await entrarPantallaCompleta(monitor);
+                });
+                listaMonitores.append(boton);
+            });
+            dialogoMonitor.showModal();
+        };
+
+        const pantallaCompletaEnMonitorGuardado = async () => {
+            const ok = await entrarPantallaCompleta(await monitorDestino());
+            avisoPantallaCompleta.hidden = ok;
+            return ok;
+        };
+
+        document.getElementById('configurar-monitor').addEventListener('click', abrirConfiguracion);
+        document.getElementById('cerrar-config-monitor').addEventListener('click', () => dialogoMonitor.close());
+        botonPantallaCompleta.addEventListener('click', pantallaCompletaEnMonitorGuardado);
+        avisoPantallaCompleta.addEventListener('click', pantallaCompletaEnMonitorGuardado);
         document.addEventListener('fullscreenchange', () => {
-            botonPantallaCompleta.hidden = Boolean(document.fullscreenElement);
+            const completa = Boolean(document.fullscreenElement);
+            controles.hidden = completa;
+            if (completa) avisoPantallaCompleta.hidden = true;
         });
+
+        // Al abrir: si ya hay un monitor elegido, intenta ir a pantalla completa en él.
+        // Los navegadores solo lo permiten sin clic si el sitio tiene activada la
+        // "pantalla completa automática"; si no, se muestra el aviso para un clic.
+        if (leerMonitorGuardado()) {
+            pantallaCompletaEnMonitorGuardado();
+        }
 
         actualizarReloj();
         setInterval(actualizarReloj, 15000);

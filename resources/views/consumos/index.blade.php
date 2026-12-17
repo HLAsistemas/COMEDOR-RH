@@ -294,7 +294,17 @@
     };
 
     document.getElementById('abrir-pantalla-cliente').addEventListener('click', (event) => {
-        window.open(event.currentTarget.dataset.url, 'comedor-pantalla-cliente', 'popup,width=1280,height=800');
+        // Si ya se eligió un monitor en la pantalla del cliente, abre la ventana sobre él.
+        let monitor = null;
+        try {
+            monitor = JSON.parse(localStorage.getItem('comedor-rh-pantalla-monitor') || 'null');
+        } catch {
+            monitor = null;
+        }
+        const features = monitor && Number.isFinite(monitor.left) && Number.isFinite(monitor.top)
+            ? `popup,left=${monitor.left},top=${monitor.top},width=${monitor.width},height=${monitor.height}`
+            : 'popup,width=1280,height=800';
+        window.open(event.currentTarget.dataset.url, 'comedor-pantalla-cliente', features);
     });
 
     @if (session('empleado_registrado'))
