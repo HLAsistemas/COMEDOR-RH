@@ -58,6 +58,7 @@
                         <th>Correo</th>
                         <th>Tipo</th>
                         <th>Estado</th>
+                        <th>Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -68,13 +69,91 @@
                             <td>{{ $user->email }}</td>
                             <td>{{ match ($user->is_admin) { 1 => '1 - Administrador', 2 => '2 - Operador', 3 => '3 - Solo reportes', default => 'Sin tipo' } }}</td>
                             <td>{{ $user->is_active ? 'Activo' : 'Inactivo' }}</td>
+                            <td>
+                                <button
+                                    type="button"
+                                    class="secondary cambiar-contrasena"
+                                    data-url="{{ route('usuarios.contrasena', $user) }}"
+                                    data-id="{{ $user->id }}"
+                                    data-nombre="{{ $user->name }} ({{ $user->username }})"
+                                >Cambiar contraseña</button>
+                            </td>
                         </tr>
                     @empty
-                        <tr><td colspan="5">No hay usuarios registrados.</td></tr>
+                        <tr><td colspan="6">No hay usuarios registrados.</td></tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
         <div class="pagination">{{ $users->links() }}</div>
     </section>
+
+    @php
+        $erroresContrasena = $errors->getBag('cambiarContrasena');
+        $usuarioContrasenaId = ctype_digit((string) old('usuario_id')) ? old('usuario_id') : null;
+    @endphp
+    <dialog id="cambiar-contrasena-modal" class="notification-modal" aria-labelledby="cambiar-contrasena-titulo">
+        <form
+            method="post"
+            id="cambiar-contrasena-form"
+            class="notification-modal-content"
+            style="justify-items: stretch; text-align: left;"
+            action="{{ $usuarioContrasenaId ? route('usuarios.contrasena', $usuarioContrasenaId) : '' }}"
+        >
+            @csrf
+            @method('PUT')
+            <h2 id="cambiar-contrasena-titulo">Cambiar contraseña</h2>
+            <p class="muted" id="cambiar-contrasena-usuario">{{ old('usuario_nombre') }}</p>
+            <input type="hidden" name="usuario_id" id="cambiar-contrasena-id" value="{{ $usuarioContrasenaId }}">
+            <input type="hidden" name="usuario_nombre" id="cambiar-contrasena-nombre" value="{{ old('usuario_nombre') }}">
+            <div>
+                <label for="nueva-contrasena">Nueva contraseña (mínimo 12 caracteres)</label>
+                <input id="nueva-contrasena" name="password" type="password" minlength="12" autocomplete="new-password" required>
+                @if ($erroresContrasena->has('password'))
+                    <p class="form-error">{{ $erroresContrasena->first('password') }}</p>
+                @endif
+            </div>
+            <div>
+                <label for="nueva-contrasena-confirmacion">Confirmar contraseña</label>
+                <input id="nueva-contrasena-confirmacion" name="password_confirmation" type="password" minlength="12" autocomplete="new-password" required>
+            </div>
+            <div class="inline" style="justify-content: flex-end;">
+                <button type="button" class="secondary" id="cancelar-cambiar-contrasena">Cancelar</button>
+                <button type="submit">Guardar contraseña</button>
+            </div>
+        </form>
+    </dialog>
 @endsection
+
+@push('scripts')
+<script>
+(() => {
+    const modal = document.getElementById('cambiar-contrasena-modal');
+    const form = document.getElementById('cambiar-contrasena-form');
+    const userLabel = document.getElementById('cambiar-contrasena-usuario');
+    const userId = document.getElementById('cambiar-contrasena-id');
+    const userName = document.getElementById('cambiar-contrasena-nombre');
+    const password = document.getElementById('nueva-contrasena');
+
+    document.querySelectorAll('.cambiar-contrasena').forEach((button) => {
+        button.addEventListener('click', () => {
+            form.reset();
+            form.querySelectorAll('.form-error').forEach((error) => error.remove());
+            form.action = button.dataset.url;
+            userId.value = button.dataset.id;
+            userName.value = button.dataset.nombre;
+            userLabel.textContent = button.dataset.nombre;
+            modal.showModal();
+            password.focus();
+        });
+    });
+
+    document.getElementById('cancelar-cambiar-contrasena').addEventListener('click', () => modal.close());
+
+    @if ($erroresContrasena->any() && $usuarioContrasenaId)
+        modal.showModal();
+        password.focus();
+    @endif
+})();
+</script>
+@endpush

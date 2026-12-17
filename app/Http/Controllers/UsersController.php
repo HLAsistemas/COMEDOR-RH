@@ -47,4 +47,20 @@ class UsersController extends Controller
             ->route('usuarios.index')
             ->with('status', 'El usuario se creó correctamente.');
     }
+
+    public function updatePassword(Request $request, User $user): RedirectResponse
+    {
+        $data = $request->validateWithBag('cambiarContrasena', [
+            'password' => ['required', 'string', 'min:12', 'confirmed'],
+        ]);
+
+        $user->forceFill([
+            'password' => $data['password'],
+            'remember_token' => null,
+        ])->save();
+
+        return redirect()
+            ->route('usuarios.index')
+            ->with('status', "Se cambió la contraseña de {$user->name} ({$user->username}).");
+    }
 }

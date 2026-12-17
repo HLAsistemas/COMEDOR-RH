@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class UsersTest extends TestCase
@@ -118,6 +119,67 @@ class UsersTest extends TestCase
             ->assertSessionHasErrors('username');
 
         $this->assertDatabaseCount('comedor_rh_users', 2);
+    }
+
+    public function test_administrator_can_change_a_user_password(): void
+    {
+        $admin = $this->crearUsuario(['username' => 'admin', 'is_admin' => true]);
+        $operador = $this->crearUsuario(['username' => 'olvidadizo']);
+        $operador->forceFill(['remember_token' => 'token-anterior'])->save();
+
+        $this->actingAs($admin)
+            ->get(route('usuarios.index'))
+            ->assertOk()
+            ->assertSee('Cambiar contraseña')
+            ->assertSee(route('usuarios.contrasena', $operador));
+
+        $this->actingAs($admin)
+            ->from(route('usuarios.index'))
+            ->put(route('usuarios.contrasena', $operador), [
+                'password' => 'nueva-contrasena-segura',
+                'password_confirmation' => 'nueva-contrasena-segura',
+            ])
+            ->assertRedirect(route('usuarios.index'))
+            ->assertSessionHas('status');
+
+        $operador->refresh();
+        $this->assertTrue(Hash::check('nueva-contrasena-segura', $operador->password));
+        $this->assertNull($operador->remember_token);
+    }
+
+    public function test_password_change_requires_a_confirmed_password_of_twelve_characters(): void
+    {
+        $admin = $this->crearUsuario(['username' => 'admin', 'is_admin' => true]);
+        $operador = $this->crearUsuario(['username' => 'olvidadizo']);
+        $hashAnterior = $operador->password;
+
+        $this->actingAs($admin)
+            ->from(route('usuarios.index'))
+            ->put(route('usuarios.contrasena', $operador), [
+                'password' => 'corta',
+                'password_confirmation' => 'otra',
+            ])
+            ->assertRedirect(route('usuarios.index'))
+            ->assertSessionHasErrorsIn('cambiarContrasena', 'password');
+
+        $this->assertSame($hashAnterior, $operador->fresh()->password);
+    }
+
+    public function test_non_administrators_cannot_change_passwords(): void
+    {
+        $operador = $this->crearUsuario();
+        $otro = $this->crearUsuario();
+
+        $this->actingAs($operador)
+            ->put(route('usuarios.contrasena', $otro), [
+                'password' => 'nueva-contrasena-segura',
+                'password_confirmation' => 'nueva-contrasena-segura',
+            ])
+            ->assertForbidden();
+
+        $this->app['auth']->forgetGuards();
+        $this->put(route('usuarios.contrasena', $otro), [])
+            ->assertRedirect(route('login'));
     }
 
     private function crearUsuario(array $attributes = []): User

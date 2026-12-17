@@ -24,6 +24,9 @@ Route::prefix('comedor')->group(function () {
         Route::middleware('admin')->group(function () {
             Route::get('/usuarios', [UsersController::class, 'index'])->name('usuarios.index');
             Route::post('/usuarios', [UsersController::class, 'store'])->name('usuarios.store');
+            Route::put('/usuarios/{user}/contrasena', [UsersController::class, 'updatePassword'])
+                ->whereNumber('user')
+                ->name('usuarios.contrasena');
         });
         Route::get('/menu-dia', [MenuDiaController::class, 'index'])->name('menu-dia.index');
         Route::post('/menu-dia', [MenuDiaController::class, 'store'])->name('menu-dia.store');
